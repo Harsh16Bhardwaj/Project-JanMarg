@@ -1,0 +1,246 @@
+// schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+model Citizen {
+  id              String                     @id @default(auto()) @map("_id") @db.ObjectId
+  firebaseUid     String                     @unique // Firebase UID for sync
+  name            String
+  slug            String                     @unique // Username field
+  email           String                     @unique
+  address         String?
+  phone           String?                    @unique
+  password        String? // For future hashed password implementation
+  reputation      Int                        @default(0)
+  aadhaarNumber   String?
+  verifiedAadhaar Boolean                    @default(false)
+  wardId          String?                    @db.ObjectId
+  ward            Ward?                      @relation(fields: [wardId], references: [id])
+  reports         Report[]
+  comments        Comment[]
+  reactions       ReportReaction[]
+  subscriptions   ReportSubscription[]
+  approvals       CompletionProofApproval[]  @relation("CitizenToCompletionProofApproval")
+  createdAt       DateTime                   @default(now())
+  updatedAt       DateTime                   @updatedAt
+}
+
+model Admin {
+  id          String     @id @default(auto()) @map("_id") @db.ObjectId
+  firebaseUid String     @unique // Firebase UID for sync
+  slug        String     @unique // Username field
+  name        String
+  verified    Boolean    @default(false)
+  email       String     @unique
+  phone       String?    @unique
+  password    String? // For future hashed password implementation
+  role        AdminRole  @default(MODERATOR)
+  department  String?    // Admin department
+  lastLogin   DateTime?
+  logs        AdminLog[]
+  wardIds     String[]   @db.ObjectId // Array of ward IDs for many-to-many
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+enum AdminRole {
+  MODERATOR
+  WARD_ADMIN
+  SUPER_ADMIN
+}
+
+model AdminLog {
+  id                  String   @id @default(auto()) @map("_id") @db.ObjectId
+  adminId             String   @db.ObjectId
+  admin               Admin    @relation(fields: [adminId], references: [id])
+  entityType          EntityType
+  entityId            String
+  actionType          ActionType
+  justificationMessage String?
+  createdAt           DateTime @default(now())
+}
+
+enum EntityType {
+  USER
+  REPORT
+  COMMENT
+  WARD
+}
+
+enum ActionType {
+  CREATED
+  UPDATED
+  DELETED
+  BLOCKED
+  APPROVED
+  ROLE_CHANGED
+}
+
+model Ward {
+  id          String      @id @default(auto()) @map("_id") @db.ObjectId
+  name        String
+  slug        String      @unique
+  zoneId      String?     @db.ObjectId
+  zone        Zone?       @relation(fields: [zoneId], references: [id])
+  citizens    Citizen[]
+  reports     Report[]
+  departments Department[]
+  createdAt   DateTime    @default(now())
+}
+
+model Zone {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  name      String
+  slug      String   @unique
+  wards     Ward[]
+  createdAt DateTime @default(now())
+}
+
+model Department {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  name      String
+  slug      String   @unique
+  wardId    String   @db.ObjectId
+  ward      Ward     @relation(fields: [wardId], references: [id])
+  reports   Report[]
+  createdAt DateTime @default(now())
+}
+
+model IssueType {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  name        String
+  nameHindi   String
+  slug        String   @unique
+  description String?
+  iconUrl     String?
+  color       String?  @default("#6B7280")
+  reports     Report[]
+  createdAt   DateTime @default(now())
+}
+
+model Report {
+  id              String           @id @default(auto()) @map("_id") @db.ObjectId
+  slug            String           @unique
+  title           String
+  description     String
+  stepsToRecreate String?
+  imageUrl        String?
+  videoUrl        String?
+  audioUrl        String?
+  latitude        Float
+  longitude       Float
+  severity        Int?             @default(1) // 1-5 scale
+  citizenId       String           @db.ObjectId
+  citizen         Citizen          @relation(fields: [citizenId], references: [id])
+  wardId          String           @db.ObjectId
+  ward            Ward             @relation(fields: [wardId], references: [id])
+  departmentId    String?          @db.ObjectId
+  department      Department?      @relation(fields: [departmentId], references: [id])
+  issueTypeId     String?          @db.ObjectId
+  issueType       IssueType?       @relation(fields: [issueTypeId], references: [id])
+  status          ReportStatus     @default(PENDING)
+  isAnonymous     Boolean          @default(false)
+  comments        Comment[]
+  reactions       ReportReaction[]
+  subscriptions   ReportSubscription[]
+  history         ReportHistory[]
+  completionProof CompletionProof? @relation("ReportToCompletionProof")
+  createdAt       DateTime         @default(now())
+
+  @@index([citizenId])
+  @@index([wardId])
+  @@index([departmentId])
+  @@index([issueTypeId])
+  @@index([status])
+  @@index([title, latitude, longitude])
+}
+
+enum ReportStatus {
+  PENDING
+  UNDER_REVIEW
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  REJECTED
+}
+
+model ReportHistory {
+  id         String       @id @default(auto()) @map("_id") @db.ObjectId
+  reportId   String       @db.ObjectId
+  report     Report       @relation(fields: [reportId], references: [id])
+  status     ReportStatus
+  updateText String?
+  createdAt  DateTime     @default(now())
+
+  @@index([reportId])
+}
+
+model Comment {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  reportId   String   @db.ObjectId
+  report     Report   @relation(fields: [reportId], references: [id])
+  citizenId  String   @db.ObjectId
+  citizen    Citizen  @relation(fields: [citizenId], references: [id])
+  content    String
+  createdAt  DateTime @default(now())
+
+  @@index([reportId])
+}
+
+model ReportReaction {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  reportId   String   @db.ObjectId
+  report     Report   @relation(fields: [reportId], references: [id])
+  citizenId  String   @db.ObjectId
+  citizen    Citizen  @relation(fields: [citizenId], references: [id])
+  type       ReactionType
+  createdAt  DateTime @default(now())
+
+  @@unique([reportId, citizenId])
+}
+
+enum ReactionType {
+  UPVOTE
+  DOWNVOTE
+}
+
+model ReportSubscription {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  reportId   String   @db.ObjectId
+  report     Report   @relation(fields: [reportId], references: [id])
+  citizenId  String   @db.ObjectId
+  citizen    Citizen  @relation(fields: [citizenId], references: [id])
+  createdAt  DateTime @default(now())
+
+  @@unique([reportId, citizenId])
+}
+
+model CompletionProof {
+  id            String                     @id @default(auto()) @map("_id") @db.ObjectId
+  reportId      String                     @db.ObjectId @unique
+  report        Report                     @relation("ReportToCompletionProof", fields: [reportId], references: [id])
+  staffImageUrl String
+  approvals     CompletionProofApproval[]  @relation("CompletionProofToCompletionProofApproval")
+  createdAt     DateTime                   @default(now())
+
+}
+
+model CompletionProofApproval {
+  id                String          @id @default(auto()) @map("_id") @db.ObjectId
+  completionProofId String          @db.ObjectId
+  citizenId         String          @db.ObjectId
+  completionProof   CompletionProof @relation("CompletionProofToCompletionProofApproval", fields: [completionProofId], references: [id])
+  citizen           Citizen         @relation("CitizenToCompletionProofApproval", fields: [citizenId], references: [id])
+  createdAt         DateTime        @default(now())
+
+  @@unique([completionProofId, citizenId])
+  @@index([completionProofId])
+  @@index([citizenId])
+}
